@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying paper."
+title: "Projection absorption for Transformer self-attention: reference implementation"
+type: software
+version: 1.0.0
+license: MIT
+authors:
+  - family-names: Rakha
+    given-names: Radwa A.
+  - family-names: Saafan
+    given-names: Mahmoud M.
+  - family-names: Ayyad
+    given-names: Sarah M.
+preferred-citation:
+  type: article
+  title: "Analytical Reduction of Redundancy in Transformer Architectures: A Mathematical Approach in Parameter Optimization"
+  authors:
+    - family-names: Rakha
+      given-names: Radwa A.
+    - family-names: Saafan
+      given-names: Mahmoud M.
+    - family-names: Ayyad
+      given-names: Sarah M.
+  journal: "Expert Systems with Applications"
+  status: submitted

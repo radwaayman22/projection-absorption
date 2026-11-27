@@ -1,0 +1,19 @@
+# Core (also declared in pyproject.toml). Install PyTorch for your hardware first if needed:
+# https://pytorch.org/get-started/locally/
+torch>=2.4
+transformers>=5.0,<6
+datasets>=3.0
+numpy>=1.26
+scipy>=1.11
+pandas>=2.0
+matplotlib>=3.8
+# Training baselines
+accelerate>=1.0
+peft>=0.13
+# Notebooks and tests
+jupyter
+ipykernel
+nbconvert
+nbformat
+nbclient
+pytest>=8
