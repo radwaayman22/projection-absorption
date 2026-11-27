@@ -33,7 +33,7 @@ by hand.
 Python 3.10+ and PyTorch 2.4+.
 
 ```bash
-git clone https://github.com/<your-account>/projection-absorption.git
+git clone https://github.com/radwaayman22/projection-absorption.git
 cd projection-absorption
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[train,notebooks,dev]"
