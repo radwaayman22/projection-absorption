@@ -11,6 +11,11 @@ of the block's output projection with the output of the chosen form:
 ``"exact_no_query_bias"``   the absorbed form without the surviving query bias (ablation)
 ``"compact"``               the compact form (Section 3.3); needs fitted blocks
 
+RoPE blocks follow ``rope_policy``: ``"hybrid"`` uses the exact hybrid form of
+Section 3.4.2 (:mod:`projabs.rope_hybrid`) in ``"exact"`` mode and its compact
+version in ``"compact"`` mode; ``"drop"`` uses naive absorption (rotation
+ignored); ``"error"`` refuses.
+
 ``"reference"`` reproducing the unpatched model is the check that the hooks,
 the weight reader and the masks are right; every other mode is compared with it.
 
@@ -32,6 +37,9 @@ from torch import nn
 from .attention import AbsorbedOperators, absorbed_attention, additive_mask, reference_attention
 from .compact import CompactAttention
 from .extract import AttentionSite, find_attention_sites
+from .rope_hybrid import CompactHybridRope, HybridRopeOperators, hybrid_rope_attention
+
+CACHE_BUDGET_BYTES = 1 << 30  # 1 GiB of cached exact-form operators at most
 
 MODES = ("reference", "reference_no_key_bias", "exact", "exact_no_value_bias", "exact_no_query_bias", "compact")
 
@@ -41,32 +49,51 @@ class RopeNotAbsorbable(RuntimeError):
 
 
 def fit_compact(model: nn.Module, rank: int, compute_dtype=torch.float64, device=None, dtype=torch.float32,
-                sites: list[AttentionSite] | None = None) -> dict[str, CompactAttention]:
-    """Closed-form compact fit of every attention block of ``model``."""
+                sites: list[AttentionSite] | None = None, rope_policy: str = "drop") -> dict:
+    """Closed-form compact fit of every attention block of ``model``.
+
+    With ``rope_policy="hybrid"`` RoPE blocks get :class:`CompactHybridRope` (Section 3.4.2);
+    otherwise every block gets :class:`CompactAttention`.
+    """
     sites = sites or find_attention_sites(model)
-    return {s.name: CompactAttention.fit(s.weights(), rank, s.scale, compute_dtype, device, dtype) for s in sites}
+    out = {}
+    for s in sites:
+        if s.position == "rope" and rope_policy == "hybrid":
+            out[s.name] = CompactHybridRope.fit(s.weights(), s.rope_dims, rank, s.scale, compute_dtype, device, dtype)
+        else:
+            out[s.name] = CompactAttention.fit(s.weights(), rank, s.scale, compute_dtype, device, dtype)
+    return out
 
 
 class AttentionPatch:
     def __init__(self, model: nn.Module, mode: str = "exact", compact: dict[str, CompactAttention] | None = None,
-                 rope_policy: str = "error", cache_operators: bool = True,
+                 rope_policy: str = "error", cache_operators: bool | None = None,
                  sites: list[AttentionSite] | None = None, transform: Callable | None = None):
         """
         rope_policy: what to do with RoPE blocks in the absorbed and compact modes.
             ``"error"`` raises :class:`RopeNotAbsorbable`; ``"drop"`` absorbs the
             projections and ignores the rotation (the naive absorption, which is
-            what Proposition 3.3 says cannot be exact).
+            what Proposition 3.3 says cannot be exact); ``"hybrid"`` keeps the rotated
+            coordinates factored and absorbs the rest (exact, Section 3.4.2).
         transform: optional ``f(site, out) -> out`` applied to every patched output.
+        cache_operators: keep the exact form's ``d x d`` operators between forward passes.
+            ``None`` (default) caches them only when all blocks together need at most
+            ``CACHE_BUDGET_BYTES``; otherwise they are rebuilt per block on every pass, so
+            memory stays at one block's operators (GPT-2 XL would need ~24 GB cached).
         """
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         if mode == "compact" and compact is None:
             raise ValueError("mode='compact' needs fitted blocks; see fit_compact()")
         self.model, self.mode, self.compact = model, mode, compact
-        self.rope_policy, self.cache_operators, self.transform = rope_policy, cache_operators, transform
+        self.rope_policy, self.transform = rope_policy, transform
         self.sites = sites or find_attention_sites(model)
         if not self.sites:
             raise ValueError(f"no supported attention blocks found in {type(model).__name__}")
+        if cache_operators is None:
+            need = sum(2 * s.num_heads * s.hidden_size ** 2 * 4 for s in {id(x.attn): x for x in self.sites}.values())
+            cache_operators = need <= CACHE_BUDGET_BYTES
+        self.cache_operators = cache_operators
         self._handles: list = []
         self._pending: dict[str, dict] = {}
         self._ops: dict[tuple, AbsorbedOperators] = {}
@@ -91,7 +118,7 @@ class AttentionPatch:
                 raise RopeNotAbsorbable(
                     f"{len(bad)} blocks use RoPE; the rotation sits between W_Q and W_K, so the absorbed form "
                     "cannot be applied exactly (Proposition 3.3). Pass rope_policy='drop' to measure naive "
-                    "absorption, or use projabs.rope for the frequency-decomposed exact form.")
+                    "absorption, or rope_policy='hybrid' for the exact hybrid form of Section 3.4.2.")
         self._handles.append(self.model.register_forward_pre_hook(self._capture_mask, with_kwargs=True))
         for s in self.sites:
             self._handles.append(s.attn.register_forward_pre_hook(self._make_capture(s), with_kwargs=True))
@@ -170,7 +197,18 @@ class AttentionPatch:
                                        drop_key_bias=(mode == "reference_no_key_bias"))
         if mode == "compact":
             c = self.compact[site.name]
+            if isinstance(c, CompactHybridRope):
+                return c(X, rope, mask, extra)
             return c(X, mask, extra)
+        if rope is not None and self.rope_policy == "hybrid":
+            if mode != "exact":
+                raise ValueError(f"bias ablations are not defined for the hybrid RoPE form ({mode})")
+            key = (site.name, X.dtype, X.device, "hybrid")
+            ops = self._ops.get(key) or HybridRopeOperators(self._w(site), site.rope_dims, dtype=X.dtype,
+                                                            device=X.device)
+            if self.cache_operators:
+                self._ops[key] = ops
+            return hybrid_rope_attention(X, ops, site.scale, rope, mask, extra)
         ops = self._absorbed(site, X.dtype, X.device)
         return absorbed_attention(X, ops, site.scale, mask, extra,
                                   drop_value_bias=(mode == "exact_no_value_bias"),

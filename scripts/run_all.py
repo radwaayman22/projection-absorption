@@ -50,7 +50,7 @@ def main():
     ap.add_argument("--tasks", nargs="+", default=["all"])
     ap.add_argument("--seeds", nargs="+", default=["1", "2", "3"])
     ap.add_argument("--lm-models", nargs="+", default=["gpt2", "gpt2-large", "gpt2-xl", "bloom-560m"])
-    ap.add_argument("--rope-models", nargs="+", default=["pythia-160m", "qwen2.5-0.5b", "llama-3.2-1b"])
+    ap.add_argument("--rope-models", nargs="+", default=["pythia-160m", "qwen2.5-0.5b", "llama-3.2-1b", "smollm-135m"])
     ap.add_argument("--device", default="auto")
     ap.add_argument("--fp16", action="store_true", help="mixed precision for GLUE training")
     ap.add_argument("--models-dir", default="models/glue")
@@ -76,8 +76,8 @@ def main():
                     env=env)
                 run("eval_lm.py", "--offline", "--model", "gpt2", "--variants", "dense", "exact", "compact",
                     "compact+nf4", "--windows", "64", "--max-tokens", "400", "--out", t / "lm.jsonl", env=env)
-                run("eval_lm.py", "--offline", "--model", "pythia-160m", "--variants", "dense", "exact",
-                    "--rope-policy", "drop", "--windows", "64", "--max-tokens", "400", "--out", t / "lm.jsonl",
+                run("eval_lm.py", "--offline", "--model", "pythia-160m", "--variants", "dense", "exact", "compact",
+                    "--rope-policy", "hybrid", "--windows", "64", "--max-tokens", "400", "--out", t / "lm.jsonl",
                     env=env)
                 run("run_variants.py", "--offline", "--out", t / "variants.jsonl", env=env)
                 run("bench_latency.py", "--model", "gpt2", "--batches", "1", "--seq", "64", "--runs", "3",
@@ -100,7 +100,7 @@ def main():
                 run("eval_lm.py", "--model", m, "--variants", "dense", "exact", "compact", "compact+int8",
                     "compact+nf4", "nf4", "--device", a.device)
             for m in a.rope_models:
-                run("eval_lm.py", "--model", m, "--variants", "dense", "exact", "compact", "--rope-policy", "drop",
+                run("eval_lm.py", "--model", m, "--variants", "dense", "exact", "compact", "--rope-policy", "hybrid",
                     "--windows", "2048", "4096", "8192", "--max-tokens", "300000", "--device", a.device)
         elif stage == "glue":
             fp = ["--fp16"] if a.fp16 else []

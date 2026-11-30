@@ -5,6 +5,7 @@ from __future__ import annotations
 import torch
 
 from . import rope
+from .rope_hybrid import HybridRopeOperators, hybrid_rope_attention
 from .attention import AbsorbedOperators, absorbed_attention, additive_mask, reference_attention
 from .patch import AttentionPatch, InputRecorder
 
@@ -21,7 +22,8 @@ def exactness(model, batch: dict, rope_check_tokens: int = 32) -> tuple[dict, li
     deviation from the model's true block output (over non-padding tokens) of:
     ``reference`` (this package's original block), ``no_key_bias``, and for
     non-RoPE blocks ``exact``, ``no_value_bias``, ``no_query_bias``; for RoPE
-    blocks the naive-absorption errors and the rotated energy share. The summary
+    blocks ``exact`` is the hybrid form of Section 3.4.2, plus the naive-absorption
+    errors and the rotated energy share. The summary
     adds the end-to-end final-hidden-state deviation of the patched model and,
     for RoPE models, the frequency-decomposed exact form on the first block.
     """
@@ -49,6 +51,9 @@ def exactness(model, batch: dict, rope_check_tokens: int = 32) -> tuple[dict, li
             q = rope.naive_absorption_error(X.float(), w.to(torch.float32), rp[0].float(), rp[1].float(), s.scale)
             row.update({f"naive_{k}": v for k, v in q.items()})
             row["rotated_energy_share"] = rope.rotated_energy_share(w, s.rope_dims)["mean"]
+            hops = HybridRopeOperators(s.weights(), s.rope_dims, dtype=dtype, device=X.device)
+            row["exact"] = _maxdiff(hybrid_rope_attention(X, hops, s.scale, rp, mask, extra), Y, keep)
+            del hops
         else:
             ops = AbsorbedOperators(s.weights(), dtype=dtype, device=X.device)
             row["exact"] = _maxdiff(absorbed_attention(X, ops, s.scale, mask, extra), Y, keep)
@@ -63,7 +68,7 @@ def exactness(model, batch: dict, rope_check_tokens: int = 32) -> tuple[dict, li
         vals = [L[k] for L in layers if k in L]
         if vals:
             summary[f"layer_max_abs_{k}"] = max(vals)
-    with AttentionPatch(model, "exact", rope_policy="drop" if any_rope else "error"):
+    with AttentionPatch(model, "exact", rope_policy="hybrid" if any_rope else "error"):
         o2 = model(**batch)
     e2e = o2.last_hidden_state if getattr(o2, "last_hidden_state", None) is not None else o2.logits
     summary["final_hidden_max_abs_exact"] = _maxdiff(e2e, final, keep)

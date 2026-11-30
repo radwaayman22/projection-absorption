@@ -77,17 +77,18 @@ def main():
             row = {"model": a.model, "layer": li, "rank": rank, "block_rel_err": rel, "offline": offline,
                    "q_captured": diag["q_captured"], "o_captured": diag["o_captured"],
                    "q_achieved": diag["q_achieved"], "o_achieved": diag["o_achieved"],
-                   "q_bound_holds": diag["q_bound"]["per_head_bound_holds"],
-                   "o_bound_holds": diag["o_bound"]["per_head_bound_holds"],
-                   "q_max_head_err_over_tail": diag["q_bound"]["max_head_error"] / max(diag["q_bound"]["tail"], 1e-30),
-                   "o_max_head_err_over_tail": diag["o_bound"]["max_head_error"] / max(diag["o_bound"]["tail"], 1e-30)}
+                   "q_eps2": diag["q_bound"]["eps2_tail"], "q_delta2": diag["q_bound"]["delta2_left"],
+                   "q_bound_holds": diag["q_bound"]["tail_identity_holds"],
+                   "o_eps2": diag["o_bound"]["eps2_tail"], "o_delta2": diag["o_bound"]["delta2_left"],
+                   "o_bound_holds": diag["o_bound"]["tail_identity_holds"],
+                   "q_total_err": diag["q_bound"]["total_error"], "o_total_err": diag["o_bound"]["total_error"]}
             if a.save_spectrum and rank == a.ranks[0]:
                 row["q_spectrum"] = c.fit_q.eigenvalues.tolist()
                 row["o_spectrum"] = c.fit_o.eigenvalues.tolist()
             res.add(**row)
             print(f"layer {li:2d} r={rank:3d}  block rel.err {rel:.3f}  captured q/o {diag['q_captured']:.3f}/"
                   f"{diag['o_captured']:.3f}  achieved q/o {diag['q_achieved']:.3f}/{diag['o_achieved']:.3f}  "
-                  f"bound holds q/o {row['q_bound_holds']}/{row['o_bound_holds']}")
+                  f"Prop. 3.2 identity holds q/o {row['q_bound_holds']}/{row['o_bound_holds']}")
     print(f"wrote {a.out}")
 
 

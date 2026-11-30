@@ -2,15 +2,16 @@
 """WikiText-103 perplexity of decoder models under each variant (Section 4.2, Tables 18, 20, 21).
 
 Variants are those of ``projabs.pipeline`` (``dense``, ``exact``, ``compact``,
-``int8``, ``compact+nf4``...). RoPE models cannot be absorbed exactly; run them
-with ``--rope-policy drop`` to measure *naive* absorption (rotation dropped),
-which is what Proposition 3.3 predicts will fail. Long-context evaluation is
+``int8``, ``compact+nf4``...). RoPE models need a policy: ``--rope-policy hybrid``
+uses the exact hybrid form of Section 3.4.2 (and its compact version), and
+``--rope-policy drop`` measures *naive* absorption (rotation dropped), which
+Proposition 3.3 says cannot be exact. Long-context evaluation is
 ``--windows 2048 4096 8192``.
 
 Examples
 --------
 python scripts/eval_lm.py --model gpt2-xl --variants dense exact compact compact+int8
-python scripts/eval_lm.py --model pythia-160m --variants dense exact compact --rope-policy drop \
+python scripts/eval_lm.py --model pythia-160m --variants dense exact compact --rope-policy hybrid \
     --windows 2048 4096 8192 --max-tokens 300000
 """
 
@@ -39,7 +40,7 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=None, help="cap the test text (default: whole split)")
     ap.add_argument("--max-windows", type=int, default=None)
     ap.add_argument("--split", default="test")
-    ap.add_argument("--rope-policy", choices=["error", "drop"], default="error")
+    ap.add_argument("--rope-policy", choices=["error", "drop", "hybrid"], default="error")
     ap.add_argument("--dtype", choices=list(DTYPES), default="float32")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--out", default="results/lm.jsonl")
@@ -52,7 +53,8 @@ def main():
     dtype = DTYPES[a.dtype]
     spec = registry.get(a.model)
     if spec.position == "rope" and a.rope_policy == "error" and any(parse(v).form != "dense" for v in a.variants):
-        sys.exit(f"{a.model} uses RoPE: absorbed variants need --rope-policy drop (naive absorption).")
+        sys.exit(f"{a.model} uses RoPE: absorbed variants need --rope-policy hybrid (exact, Section 3.4.2) "
+                 "or drop (naive absorption).")
     if offline:
         ids = torch.randint(5, 500, (a.max_tokens or 2000,), generator=torch.Generator().manual_seed(0))
         windows = [min(w, 128) for w in a.windows]

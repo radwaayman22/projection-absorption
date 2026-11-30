@@ -32,8 +32,8 @@ the cache).
 | Table 17 | head granularity, sequence length, model size | `head_sweep.csv`, `seq_sweep.csv`, `models.csv`; measured prefill vs T: `bench_latency.py --seq 128 512 2048 4096` | none / GPU |
 | Table 18 | INT8 / INT4 after merging | `eval_glue.py --variants int8 nf4 compact+int8 compact+nf4`; perplexity: `eval_lm.py --variants int8 nf4 compact+int8 compact+nf4` | GPU |
 | Table 19 | combined pipeline | `eval_glue.py --variants compact+prune30+int8` (`total_params`, `nonzero_params`, `stored_bytes`) | GPU |
-| Table 20 | MQA/GQA, sparse and linear attention | `run_variants.py`; cache envelope in `models.csv` / `cache_sweep.csv`; perplexity of naive absorption on GQA models: `eval_lm.py --model qwen2.5-0.5b --variants dense exact compact --rope-policy drop` | CPU / GPU |
-| Table 21 | RoPE | `run_exactness.py --models pythia-160m qwen2.5-0.5b llama-3.2-1b`; `eval_lm.py --rope-policy drop --windows 2048 4096 8192` | GPU for 8k |
+| Table 20 | GQA, sparse and linear attention | `run_variants.py` (sparse-mask exactness, linear-attention exactness and state size); cache envelope in `models.csv` / `cache_sweep.csv` | CPU |
+| Table 21 | RoPE: exact hybrid form and its compact version | `run_accounting.py` -> `rope_hybrid.csv` (parameters, cache); exactness: `run_exactness.py --models pythia-160m qwen2.5-0.5b llama-3.2-1b smollm-135m`; perplexity: `eval_lm.py --model pythia-160m --variants dense exact compact --rope-policy hybrid --windows 2048 4096 8192` | none / GPU for 8k |
 | Figure 9 | latency regime map | `bench_latency.py --batches 1 4 16 64`; plot in `notebooks/06` | GPU |
 | Decoder perplexity (Section 4.2) | WikiText-103 | `eval_lm.py --model gpt2-xl --variants dense exact compact` (also gpt2-large, pythia-160m, bloom-560m) | GPU recommended |
 

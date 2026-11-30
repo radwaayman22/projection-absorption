@@ -31,11 +31,12 @@ statement rather than assuming it. Each item says where in the code to look.
 * Two energy figures are reported. `captured` is the share of the stacked residual energy in the
   top-`r` right singular subspace. `achieved` is the share reproduced by the two-sided correction
   `U S_h U^T`, which is what the compact block actually computes.
-* Proposition 3.2 (per-head error at most the singular-value tail) is *checked*, not assumed
-  (`SideFit.bound_report`). The tail equals the summed one-sided error
-  `sum_h ||R_h - R_h U U^T||^2` exactly (`tests/test_compact.py`). The two-sided error adds the
-  left projection's residual, so the per-head bound can fail. `run_compact_fit.py` and notebook 03
-  report how often it holds.
+* Proposition 3.2 is *checked*, not assumed (`SideFit.bound_report`). With `P = U U^T`, the total
+  error splits into two orthogonal parts: `sum_h ||M_h - Mhat_h||^2 = eps^2 + delta^2`, where
+  `eps^2 = sum_h ||R_h (I - P)||^2` equals the singular-value tail `sum_{i>r} sigma_i^2` and
+  `delta^2 = sum_h ||(I - P) R_h P||^2` is the left residual of the two-sided correction
+  (`tests/test_compact.py::test_proposition_3_2_decomposition`). `run_compact_fit.py` and
+  notebook 03 report both terms.
 
 ## Accounting (`projabs/accounting.py`)
 
@@ -51,6 +52,9 @@ statement rather than assuming it. Each item says where in the code to look.
   full forward pass.
 * BLOOM-560m uses multi-head attention (16 key/value heads) with ALiBi. It is counted with the
   multi-head checkpoints.
+* The cache condition is `2 G d_h > d + 2r (+H)`: the compact form caches `X`, `X U_q` and
+  `X U_o`, plus `H` column-bias terms when the checkpoint has a query bias
+  (`accounting.Report.envelope_holds`).
 * The head-granularity sweep is analytic. Regrouping the heads of a trained checkpoint changes
   the function, so there is no accuracy column for it.
 
@@ -63,10 +67,13 @@ statement rather than assuming it. Each item says where in the code to look.
   `x_m^T P x_n + sum_j [cos(theta_j (m-n)) x_m^T C_j x_n + sin(theta_j (m-n)) x_m^T S_j x_n]`.
   That takes `r + 1` operators of size `d x d` per head. `frequency_decomposed_scores` builds it
   and the tests check it to about 1e-9, and `rope_exact_cost` counts it.
-* The rotation-compatible reparameterizations described in Section 3.4.2 of the manuscript are
-  not implemented. As written, the projection is defined on the `d x d_h` key matrix while the
-  rotation acts in head coordinates, and an unambiguous construction is needed before it can be
-  coded and measured.
+* The hybrid form of Section 3.4.2 (`projabs/rope_hybrid.py`) is exact for every RoPE checkpoint:
+  the rotated coordinates keep their query and key projections, the unrotated coordinates are
+  absorbed into one `d x d` operator per head, and the value-output side (never rotated) is
+  absorbed as usual. The unrotated key bias is inert; the rotated one is kept. The tests check
+  the form against the true block output on all four RoPE families, and `--rope-policy hybrid`
+  runs it end to end (`exact` and `compact` variants). `rope_hybrid.model_report` gives the
+  parameter and cache counts of Table 21 from the configuration alone.
 
 ## Evaluation (`projabs/patch.py`, `projabs/pipeline.py`)
 

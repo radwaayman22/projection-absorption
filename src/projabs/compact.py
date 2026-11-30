@@ -34,7 +34,8 @@ class SideFit:
     coef: torch.Tensor  # (H, r, r)
     eigenvalues: torch.Tensor  # squared singular values of the stacked residual, descending (d,)
     head_residual_energy: torch.Tensor  # ||M_h - Mbar||_F^2, (H,)
-    head_error: torch.Tensor  # ||M_h - Mhat_h||_F^2, (H,)
+    head_error: torch.Tensor  # ||M_h - Mhat_h||_F^2 = ||R_h - P R_h P||_F^2, (H,)
+    head_one_sided_error: torch.Tensor = None  # ||R_h - R_h P||_F^2, (H,)
 
     @property
     def rank(self) -> int:
@@ -51,19 +52,33 @@ class SideFit:
         return 1.0 - float(self.head_error.sum()) / tot if tot > 0 else 1.0
 
     def tail(self) -> float:
-        """``sum_{i>r} sigma_i^2``, the right-hand side of Proposition 3.2."""
+        """``eps^2 = sum_{i>r} sigma_i^2``, the one-sided term of Proposition 3.2."""
         return float(self.eigenvalues[self.rank:].sum())
 
     def bound_report(self) -> dict:
-        """Compare the per-head error with the bound stated in Proposition 3.2."""
+        """Check Proposition 3.2 on this fit.
+
+        With ``P = U U^T``, ``R_h - P R_h P = R_h (I - P) + (I - P) R_h P`` and the two terms are
+        orthogonal, so
+
+            sum_h ||M_h - Mhat_h||^2 = eps^2 + delta^2,
+            eps^2   = sum_h ||R_h (I - P)||^2 = sum_{i>r} sigma_i^2,
+            delta^2 = sum_h ||(I - P) R_h P||^2.
+
+        ``eps^2`` is the smallest error any shared rank-r right basis can give (Eckart-Young).
+        """
         tail = self.tail()
-        err = self.head_error
+        total = float(self.head_error.sum())
+        one = float(self.head_one_sided_error.sum()) if self.head_one_sided_error is not None else float("nan")
+        tol = 1e-6 * max(1.0, float(self.head_residual_energy.sum()))
         return {
-            "tail": tail,
-            "max_head_error": float(err.max()),
-            "sum_head_error": float(err.sum()),
-            "per_head_bound_holds": bool(float(err.max()) <= tail * (1 + 1e-6) + 1e-12),
-            "summed_bound_holds": bool(float(err.sum()) <= tail * (1 + 1e-6) + 1e-12),
+            "eps2_tail": tail,
+            "sum_one_sided": one,
+            "delta2_left": total - one,
+            "total_error": total,
+            "max_head_error": float(self.head_error.max()),
+            "tail_identity_holds": bool(abs(one - tail) <= tol),
+            "total_at_least_tail": bool(total + tol >= tail),
         }
 
 
@@ -75,11 +90,9 @@ def _head_ops(w: AttnWeights, side: str, cd, device):
     return lambda h: wc.Wv[g[h]] @ wc.Wo[h]
 
 
-def fit_side(w: AttnWeights, side: str, rank: int, compute_dtype=torch.float64, device=None,
-             dtype=torch.float32) -> SideFit:
-    """Closed-form fit of one side, streaming over heads (``O(d^2)`` memory)."""
-    op = _head_ops(w, side, compute_dtype, device)
-    H, d = w.H, w.d
+def fit_operators(op, H: int, d: int, rank: int, compute_dtype=torch.float64, device=None,
+                  dtype=torch.float32) -> SideFit:
+    """Closed-form fit of ``H`` operators ``op(h)`` (each ``d x d``), streaming over heads."""
     mean = torch.zeros(d, d, dtype=compute_dtype, device=device)
     for h in range(H):
         mean += op(h)
@@ -98,12 +111,22 @@ def fit_side(w: AttnWeights, side: str, rank: int, compute_dtype=torch.float64, 
     U = evecs[:, :r]
     S = torch.zeros(H, r, r, dtype=compute_dtype, device=device)
     err = torch.zeros(H, dtype=compute_dtype)
+    one = torch.zeros(H, dtype=compute_dtype)
     for h in range(H):
         R = op(h) - mean
-        S[h] = U.T @ R @ U
+        RU = R @ U
+        S[h] = U.T @ RU
         # ||R - U S U^T||^2 = ||R||^2 - ||S||^2, because U S U^T is the orthogonal projection P R P
         err[h] = max(float(res_energy[h]) - float((S[h] * S[h]).sum()), 0.0)
-    return SideFit(mean.to(dtype), U.to(dtype), S.to(dtype), evals.cpu(), res_energy, err)
+        # ||R - R P||^2 = ||R||^2 - ||R U||^2
+        one[h] = max(float(res_energy[h]) - float((RU * RU).sum()), 0.0)
+    return SideFit(mean.to(dtype), U.to(dtype), S.to(dtype), evals.cpu(), res_energy, err, one)
+
+
+def fit_side(w: AttnWeights, side: str, rank: int, compute_dtype=torch.float64, device=None,
+             dtype=torch.float32) -> SideFit:
+    """Closed-form fit of one side, streaming over heads (``O(d^2)`` memory)."""
+    return fit_operators(_head_ops(w, side, compute_dtype, device), w.H, w.d, rank, compute_dtype, device, dtype)
 
 
 class CompactAttention(nn.Module):
@@ -235,8 +258,8 @@ class CompactReport:
         import statistics as st
         k = ["q_captured", "o_captured", "q_achieved", "o_achieved"]
         out = {key: st.mean(L[key] for L in self.layers) for key in k}
-        out["per_head_bound_holds_all_layers"] = all(L["q_bound"]["per_head_bound_holds"]
-                                                     and L["o_bound"]["per_head_bound_holds"] for L in self.layers)
+        out["prop32_holds_all_layers"] = all(L["q_bound"]["tail_identity_holds"]
+                                             and L["o_bound"]["tail_identity_holds"] for L in self.layers)
         out["rank"] = self.rank
         return out
 

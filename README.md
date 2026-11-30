@@ -22,8 +22,8 @@ This repository implements, tests and measures:
 * **the comparisons**: magnitude pruning, INT8 and NF4 post-training quantization, LoRA,
   knowledge distillation, and the combined pipelines, all run under one protocol;
 * **the limits**: grouped-query models (the cache envelope), RoPE (why a single absorbed
-  operator cannot be exact, plus an exact frequency-decomposed form), block-sparse and linear
-  attention.
+  operator cannot be exact, an exact frequency-decomposed form, and the exact hybrid form),
+  block-sparse and linear attention.
 
 Every number is produced by a script in `scripts/` and written to `results/`. Nothing is typed in
 by hand.
@@ -120,7 +120,7 @@ check that it executes.
 | `05_quantization_and_pipeline` | INT8 / NF4 / pruning, alone and combined with the compact form (perplexity) |
 | `06_kv_cache_and_latency` | block latency (eager, SDPA, compact), measured vs analytic cache |
 | `07_envelope_gqa_sparse_linear` | GQA/MQA envelope, block-sparse masks, linear attention |
-| `08_rope` | naive absorption under RoPE, the exact frequency-decomposed form and its cost |
+| `08_rope` | naive absorption under RoPE, the exact frequency-decomposed form, the hybrid form |
 
 ```bash
 jupyter lab notebooks/
@@ -161,6 +161,7 @@ src/projabs/
   compact.py      compact form: closed-form fit, forward, incremental decoding, diagnostics
   patch.py        hook-based patching of HF models; block input recorder
   rope.py         RoPE: naive-absorption error, frequency-decomposed exact form, cost
+  rope_hybrid.py  RoPE: exact hybrid form, its compact version, Table 21 counts
   accounting.py   parameters, FLOPs and KV cache from the instantiated architecture
   compress.py     magnitude pruning, INT8 / NF4 quantization, storage accounting
   pipeline.py     named variants (compact+prune30+int8, ...)

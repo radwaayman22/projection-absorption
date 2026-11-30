@@ -13,6 +13,7 @@ Writes CSV files to ``--out-dir``:
 * ``seq_sweep.csv``       - FLOP reduction against the sequence length T
 * ``head_sweep.csv``      - fixed d, varying head count H (BERT-base width)
 * ``cache_sweep.csv``     - KV cache bytes against context length (decoders)
+* ``rope_hybrid.csv``     - Table 21: the exact hybrid RoPE form and its compact version
 
 Example: python scripts/run_accounting.py --T 512 --r 8 --kv-T 2048
 """
@@ -24,6 +25,7 @@ from pathlib import Path
 import pandas as pd
 
 from projabs import accounting, registry
+from projabs.rope_hybrid import model_report as rope_hybrid_report
 
 
 def main():
@@ -102,6 +104,10 @@ def main():
                           "exact_bytes": r.kv_exact_bytes, "compact_bytes": r.kv_compact_bytes,
                           "compact_over_original": r.kv_compact_bytes / r.kv_original_bytes})
     pd.DataFrame(cache).to_csv(out / "cache_sweep.csv", index=False)
+
+    rope_rows = [rope_hybrid_report(k, r=a.r) for k in keys if registry.get(k).position == "rope"]
+    if rope_rows:
+        pd.DataFrame(rope_rows).to_csv(out / "rope_hybrid.csv", index=False)
 
     if a.check_hub:
         diffs = []

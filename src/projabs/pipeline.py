@@ -65,7 +65,7 @@ def prepare(model, variant: str | Variant, rank: int = 8, rope_policy: str = "er
     if v.form == "compact":
         t0 = time.time()
         dev = compute_device or next(model.parameters()).device
-        blocks = fit_compact(model, rank, device=dev,
+        blocks = fit_compact(model, rank, device=dev, rope_policy=rope_policy,
                              compute_dtype=torch.float64 if torch.device(dev).type == "cpu" else torch.float32)
         for b in blocks.values():
             b.to(next(model.parameters()).device)

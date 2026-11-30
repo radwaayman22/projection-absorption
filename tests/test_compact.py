@@ -44,6 +44,25 @@ def test_right_subspace_tail_is_exact_for_one_sided_projection():
     assert float(f.head_error.sum()) >= one_sided - 1e-9
 
 
+def test_proposition_3_2_decomposition():
+    # sum_h ||M_h - Mhat_h||^2 = eps^2 + delta^2 with eps^2 the singular-value tail
+    w = _weights(seed=3)
+    for side in ("q", "o"):
+        f = fit_side(w, side, 3, dtype=torch.float64)
+        P = f.basis @ f.basis.T
+        I = torch.eye(P.shape[0], dtype=torch.float64)
+        g = w.group_index()
+        delta2 = 0.0
+        for h in range(w.H):
+            M = (w.Wq[h] @ w.Wk[g[h]].T) if side == "q" else (w.Wv[g[h]] @ w.Wo[h])
+            R = M.double() - f.mean
+            delta2 += float((((I - P) @ R @ P) ** 2).sum())
+        rep = f.bound_report()
+        assert rep["tail_identity_holds"] and rep["total_at_least_tail"]
+        assert abs(rep["eps2_tail"] + delta2 - rep["total_error"]) < 1e-8 * max(1.0, rep["total_error"])
+        assert abs(rep["delta2_left"] - delta2) < 1e-8 * max(1.0, rep["total_error"])
+
+
 @pytest.mark.parametrize("G", [6, 2])
 def test_decode_step_matches_full_forward(G):
     w = _weights(G=G)
