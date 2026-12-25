@@ -107,9 +107,10 @@ For example: `compact+nf4` or `compact+prune30+int8`.
 
 ## Notebooks
 
-`notebooks/` walks through each part interactively. Each notebook detects whether the Hub is
-reachable. If it isn't (or `PROJABS_OFFLINE=1` is set), it runs in smoke mode, so you can always
-check that it executes.
+`notebooks/` walks through each part interactively. The notebooks detect whether the Hub is
+reachable and fall back to smoke mode when it is not (or when `PROJABS_OFFLINE=1` is set);
+`09_naive_merging_control` has an explicit `SMOKE` switch for the same check, so you can always
+verify that it executes.
 
 | Notebook | Content |
 |---|---|
@@ -121,6 +122,7 @@ check that it executes.
 | `06_kv_cache_and_latency` | block latency (eager, SDPA, compact), measured vs analytic cache |
 | `07_envelope_gqa_sparse_linear` | GQA/MQA envelope, block-sparse masks, linear attention |
 | `08_rope` | naive absorption under RoPE, the exact frequency-decomposed form, the hybrid form |
+| `09_naive_merging_control` | native vs absorbed text output, precision scaling, and the naive whole-matrix merge control on BERT-large-uncased |
 
 ```bash
 jupyter lab notebooks/
